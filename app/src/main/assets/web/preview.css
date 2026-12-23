@@ -1,0 +1,4 @@
+/* 实时预览专用样式：复用 style.css */
+@import url("style.css");
+body { padding: 0 !important; background: transparent !important; }
+.doc { border: 0 !important; border-radius: 0 !important; padding: 2px 1px 14px !important; background: transparent !important; }

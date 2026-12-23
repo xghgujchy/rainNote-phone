@@ -1,0 +1,4 @@
+build/.work/
+*.idsig
+*.log
+debug.keystore
