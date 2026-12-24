@@ -58,6 +58,11 @@ public class MainActivity extends Activity {
         findViewById(R.id.btnNewNote).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { startNewNote(); }
         });
+        findViewById(R.id.btnSettings).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            }
+        });
         findViewById(R.id.btnOpenFile).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { pickAnyFile(); }
         });
@@ -89,6 +94,32 @@ public class MainActivity extends Activity {
         });
 
         handleViewIntent(getIntent());
+        setupUpdateBanner();
+        silentCheckUpdate();
+    }
+
+    /* ------------------------ 更新提示 ------------------------ */
+    private View updateBanner;
+    private void setupUpdateBanner() {
+        updateBanner = findViewById(R.id.updateBanner);
+        updateBanner.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            }
+        });
+    }
+
+    private void silentCheckUpdate() {
+        UpdateChecker.check(this, new UpdateChecker.Callback() {
+            @Override public void onResult(final UpdateChecker.Result info) {
+                if (isFinishing() || isDestroyed()) { return; }
+                if (info.ok && info.hasUpdate) {
+                    TextView t = (TextView) findViewById(R.id.updateBannerText);
+                    t.setText("发现新版本 " + info.latest + "（当前 " + info.current + "），点击查看");
+                    updateBanner.setVisibility(View.VISIBLE);
+                }
+            }
+        });
     }
 
     @Override

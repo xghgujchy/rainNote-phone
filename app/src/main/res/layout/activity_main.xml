@@ -51,6 +51,15 @@
         </LinearLayout>
 
         <ImageButton
+            android:id="@+id/btnSettings"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:background="@drawable/bg_iconbtn"
+            android:src="@drawable/ic_settings"
+            android:contentDescription="设置"
+            android:layout_marginEnd="4dp" />
+
+        <ImageButton
             android:id="@+id/btnOpenFile"
             android:layout_width="42dp"
             android:layout_height="42dp"
@@ -101,6 +110,46 @@
             android:textSize="14sp"
             android:singleLine="true"
             android:imeOptions="actionSearch" />
+    </LinearLayout>
+
+    <!-- 新版本提示（启动静默检查发现更新时显示） -->
+    <LinearLayout
+        android:id="@+id/updateBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_banner"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/updateBannerText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="发现新版本"
+            android:textColor="#8A5A00"
+            android:textSize="12.5sp" />
+
+        <TextView
+            android:id="@+id/updateBannerBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_primary"
+            android:paddingLeft="10dp"
+            android:paddingRight="10dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
+            android:text="查看"
+            android:textColor="#F7F3EA"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <!-- 笔记列表 -->
