@@ -94,8 +94,9 @@
         android:textSize="16sp"
         android:textStyle="bold" />
 
-    <!-- 工具栏 -->
+    <!-- 工具栏（Markdown 模式） -->
     <HorizontalScrollView
+        android:id="@+id/toolScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
@@ -134,6 +135,18 @@
             android:textColorHint="#B0ABA3"
             android:textSize="14sp"
             android:typeface="monospace" />
+
+        <!-- 富文本编辑（WebView contenteditable），富文本页面时显示 -->
+        <WebView
+            android:id="@+id/richWeb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginStart="14dp"
+            android:layout_marginEnd="14dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="10dp"
+            android:background="#FFFFFF"
+            android:visibility="gone" />
 
         <WebView
             android:id="@+id/previewWeb"

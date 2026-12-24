@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>富文本编辑</title>
+<link rel="stylesheet" href="/web/style.css">
+<link rel="stylesheet" href="/web/rich.css">
+</head>
+<body class="rich-body">
+
+<div id="toolbar" class="rich-toolbar">
+  <button type="button" data-act="undo" title="撤销">↶</button>
+  <button type="button" data-act="redo" title="重做">↷</button>
+  <button type="button" data-act="bold" title="加粗"><b>B</b></button>
+  <button type="button" data-act="italic" title="斜体"><i>I</i></button>
+  <button type="button" data-act="underline" title="下划线"><u>U</u></button>
+  <button type="button" data-act="strike" title="删除线"><s>S</s></button>
+  <button type="button" data-act="size+" title="增大字号">A+</button>
+  <button type="button" data-act="size-" title="减小字号">A−</button>
+  <button type="button" data-act="color" title="文字/背景颜色">🎨</button>
+  <button type="button" data-act="h1" title="一级标题">H1</button>
+  <button type="button" data-act="h2" title="二级标题">H2</button>
+  <button type="button" data-act="h3" title="三级标题">H3</button>
+  <button type="button" data-act="p" title="正文">¶</button>
+  <button type="button" data-act="ul" title="无序列表">• 列表</button>
+  <button type="button" data-act="ol" title="有序列表">1. 列表</button>
+  <button type="button" data-act="quote" title="引用">❝</button>
+  <button type="button" data-act="code" title="代码块">‹›</button>
+  <button type="button" data-act="table" title="插入表格">▦</button>
+  <button type="button" data-act="link" title="插入链接">🔗</button>
+  <button type="button" data-act="image" title="插入图片">🖼 图片</button>
+  <button type="button" data-act="hr" title="分割线">──</button>
+  <button type="button" data-act="clear" title="清除格式">清除</button>
+  <button type="button" data-act="preview" title="预览">预览</button>
+  <button type="button" data-act="save" class="save" title="保存">保存</button>
+</div>
+
+<div id="scroller" class="rich-scroller">
+  <div id="rich" class="doc rich-doc empty" contenteditable="true" spellcheck="false"
+       data-placeholder="开始写富文本内容… 选中文字可用上方工具栏加粗、变色、改标题，点「🖼 图片」插入本地图片"></div>
+</div>
+
+<div id="previewBar" class="rich-preview-bar" hidden>
+  <span>预览模式（只读）</span>
+  <button type="button" id="btnExitPreview">返回编辑</button>
+</div>
+
+<div id="stat" class="rich-stat">0 字</div>
+
+<!-- 颜色面板 -->
+<div id="palette" class="rich-panel" hidden>
+  <div class="panel-title">文字颜色</div>
+  <div class="swatches" data-kind="fg">
+    <span data-color="#1C1B19" style="background:#1C1B19"></span>
+    <span data-color="#DC2626" style="background:#DC2626"></span>
+    <span data-color="#EA580C" style="background:#EA580C"></span>
+    <span data-color="#16A34A" style="background:#16A34A"></span>
+    <span data-color="#2563EB" style="background:#2563EB"></span>
+    <span data-color="#7C3AED" style="background:#7C3AED"></span>
+  </div>
+  <div class="panel-title">背景颜色</div>
+  <div class="swatches" data-kind="bg">
+    <span data-color="#FFF3BF" style="background:#FFF3BF"></span>
+    <span data-color="#FFE3E3" style="background:#FFE3E3"></span>
+    <span data-color="#D3F9D8" style="background:#D3F9D8"></span>
+    <span data-color="#D0EBFF" style="background:#D0EBFF"></span>
+    <span data-color="#E5DBFF" style="background:#E5DBFF"></span>
+    <span data-color="#FFFFFF" style="background:#FFFFFF;border:1px solid #DDD"></span>
+  </div>
+</div>
+
+<!-- 链接面板 -->
+<div id="linkPanel" class="rich-panel" hidden>
+  <div class="panel-title">插入链接</div>
+  <input id="linkUrl" type="url" placeholder="https://" autocomplete="off">
+  <input id="linkText" type="text" placeholder="显示文字（可留空）" autocomplete="off">
+  <div class="panel-actions">
+    <button type="button" id="linkCancel">取消</button>
+    <button type="button" id="linkOk" class="save">插入</button>
+  </div>
+</div>
+
+<script src="/web/rich.js"></script>
+</body>
+</html>

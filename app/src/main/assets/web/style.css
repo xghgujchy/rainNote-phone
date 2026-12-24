@@ -137,3 +137,15 @@ iframe.html-frame { width: 100%; border: 0; min-height: 70vh; background: #fff; 
 
 .docx-art p { margin: .55em 0; }
 .docx-art table { width: 100%; }
+
+/* 富文本页面预览 / 富文本编辑区共同样式 */
+.rich-body-html > :first-child { margin-top: 0; }
+.rich-body-html blockquote {
+  margin: .9em 0; padding: .55em .9em; border-left: 3px solid #C9C3B8;
+  background: #FAF8F3; color: #57534E; border-radius: 0 8px 8px 0;
+}
+.rich-body-html pre { white-space: pre-wrap; word-break: break-word; }
+.rich-body-html img { display: block; max-width: 100%; height: auto; margin: 10px 0; border-radius: 8px; }
+.rich-body-html table { border-collapse: collapse; width: 100%; margin: .9em 0; }
+.rich-body-html th, .rich-body-html td { border: 1px solid #E3DFD6; padding: 7px 9px; text-align: left; vertical-align: top; }
+.rich-body-html th { background: #F7F5F0; font-weight: 600; }

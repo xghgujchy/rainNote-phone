@@ -23,6 +23,8 @@ import java.util.Map;
  * 用于向 WebView 提供 assets 里的页面/脚本，以及「当前打开文件」的只读字节流。
  * 路由：
  *   /web/* /js/* /css/*   -> assets 目录
+ *   /rich/<name>          -> files/rich/ 下的富文本编辑器页面
+ *   /img/<name>           -> files/images/ 下的本地图片（正文图片）
  *   /file                 -> 当前正在查看的文件内容
  *   /text                 -> 当前正在查看的文件内容（强制 UTF-8 文本）
  *   /ping                 -> 健康检查
@@ -36,12 +38,21 @@ public class AssetServer {
     private Thread thread;
     private int port = 0;
     private volatile File currentFile;
+    private File richDir;
+    private File imagesDir;
     private volatile boolean running = false;
     private volatile boolean starting = false;
 
     private AssetServer(Context context) {
         this.ctx = context.getApplicationContext();
+        this.richDir = new File(ctx.getFilesDir(), "rich");
+        this.imagesDir = new File(ctx.getFilesDir(), "images");
+        if (!richDir.exists()) { richDir.mkdirs(); }
+        if (!imagesDir.exists()) { imagesDir.mkdirs(); }
     }
+
+    public File richDir() { return richDir; }
+    public File imagesDir() { return imagesDir; }
 
     public static synchronized AssetServer get(Context context) {
         if (instance == null) { instance = new AssetServer(context); }
@@ -131,6 +142,10 @@ public class AssetServer {
                 serveCurrent(out, false);
             } else if (path.equals("/text")) {
                 serveCurrent(out, true);
+            } else if (path.startsWith("/rich/")) {
+                serveLocal(out, richDir, path.substring("/rich/".length()));
+            } else if (path.startsWith("/img/")) {
+                serveLocal(out, imagesDir, path.substring("/img/".length()));
             } else {
                 serveAsset(out, path);
             }
@@ -149,6 +164,26 @@ public class AssetServer {
         }
         byte[] data = NoteStore.readBytes(f);
         String mime = asText ? "text/plain; charset=utf-8" : FileTypes.mimeOf(f.getName());
+        send(out, 200, mime, data);
+    }
+
+    /** 提供本地目录（富文本编辑页 / 图片）中的文件，做目录越界校验 */
+    private void serveLocal(OutputStream out, File baseDir, String rel) throws IOException {
+        String name = rel;
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) { name = name.substring(slash + 1); }
+        if (name.length() == 0 || name.contains("..") || name.indexOf('\\') >= 0) {
+            send(out, 404, "text/plain; charset=utf-8", "not found".getBytes("UTF-8"));
+            return;
+        }
+        File f = new File(baseDir, name);
+        if (!f.exists() || !f.isFile()) {
+            send(out, 404, "text/plain; charset=utf-8", ("not found: " + name).getBytes("UTF-8"));
+            return;
+        }
+        byte[] data = NoteStore.readBytes(f);
+        String mime = mimeForAsset(name);
+        if (mime.equals("application/octet-stream")) { mime = NoteStore.mimeOfImage(name); }
         send(out, 200, mime, data);
     }
 
@@ -177,6 +212,9 @@ public class AssetServer {
         if (e.equals("json")) { return "application/json; charset=utf-8"; }
         if (e.equals("png")) { return "image/png"; }
         if (e.equals("jpg") || e.equals("jpeg")) { return "image/jpeg"; }
+        if (e.equals("gif")) { return "image/gif"; }
+        if (e.equals("webp")) { return "image/webp"; }
+        if (e.equals("bmp")) { return "image/bmp"; }
         if (e.equals("svg")) { return "image/svg+xml"; }
         if (e.equals("woff2")) { return "font/woff2"; }
         if (e.equals("ttf")) { return "font/ttf"; }
