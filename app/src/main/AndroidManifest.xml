@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.moji.notes"
-    android:versionCode="6"
-    android:versionName="1.2.2">
+    android:versionCode="7"
+    android:versionName="1.2.3">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -84,6 +84,12 @@
 
         <activity
             android:name=".ViewerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout" />
+
+        <!-- 阅读模式（小说阅读器风格）：全屏沉浸，横竖屏切换不重建 -->
+        <activity
+            android:name=".ReaderActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout" />
 

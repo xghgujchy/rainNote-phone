@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>阅读模式 · rainNote</title>
+<link rel="stylesheet" href="/web/reader.css">
+</head>
+<body data-theme="paper">
+<div id="scroller">
+  <div id="content" class="r-content"></div>
+</div>
+
+<div id="topBar" class="r-bar r-top">
+  <button id="btnClose" class="r-close" aria-label="退出阅读模式">✕</button>
+  <div id="rTitle" class="r-title-bar"></div>
+  <div class="r-top-space"></div>
+</div>
+
+<div id="bottomBar" class="r-bar r-bottom">
+  <div class="r-row">
+    <button id="btnFontDown" class="r-btn">A-</button>
+    <span id="rFs" class="r-val">20</span>
+    <button id="btnFontUp" class="r-btn">A+</button>
+    <span class="r-sep"></span>
+    <button id="btnLh" class="r-btn">行距 1.9</button>
+    <button id="btnIndent" class="r-btn">首行缩进</button>
+  </div>
+  <div class="r-row">
+    <button class="r-theme" data-theme="paper" title="纸感">纸</button>
+    <button class="r-theme" data-theme="day" title="日间">日</button>
+    <button class="r-theme" data-theme="sepia" title="护眼黄">护</button>
+    <button class="r-theme" data-theme="green" title="护眼绿">绿</button>
+    <button class="r-theme" data-theme="dark" title="夜间">夜</button>
+    <span id="rProgress" class="r-val r-progress">0%</span>
+  </div>
+</div>
+
+<script src="/web/reader.js"></script>
+</body>
+</html>

@@ -588,15 +588,56 @@ public class NoteStore {
 
     /* ------------------------ 工具 ------------------------ */
     public static String readText(File f) throws IOException {
-        InputStream in = new FileInputStream(f);
+        return decodeText(readBytes(f));
+    }
+
+    /**
+     * 字节 → 文本：自动识别 BOM / UTF-8 / GB18030（GBK 超集，Windows 中文 txt 常见）、UTF-16。
+     * 严格按 UTF-8 解码失败（存在非法字节）时才回退 GB18030，避免正常 UTF-8 被误判。
+     */
+    public static String decodeText(byte[] data) {
+        if (data == null || data.length == 0) { return ""; }
+        int n = data.length;
+        if (n >= 3 && (data[0] & 0xFF) == 0xEF && (data[1] & 0xFF) == 0xBB && (data[2] & 0xFF) == 0xBF) {
+            return new String(data, 3, n - 3, StandardCharsets.UTF_8);
+        }
+        if (n >= 2 && (data[0] & 0xFF) == 0xFF && (data[1] & 0xFF) == 0xFE) {
+            return new String(data, 2, n - 2, StandardCharsets.UTF_16LE);
+        }
+        if (n >= 2 && (data[0] & 0xFF) == 0xFE && (data[1] & 0xFF) == 0xFF) {
+            return new String(data, 2, n - 2, StandardCharsets.UTF_16BE);
+        }
+        // 无 BOM 的 UTF-16：ASCII 文本会出现大量 NUL 字节（奇/偶位为 0）
+        if (n >= 4) {
+            int zerosEven = 0, zerosOdd = 0;
+            int sample = Math.min(n, 4096);
+            for (int i = 0; i < sample; i++) {
+                if (data[i] == 0) {
+                    if ((i & 1) == 0) { zerosEven++; } else { zerosOdd++; }
+                }
+            }
+            if (zerosOdd > sample / 4 || zerosEven > sample / 4) {
+                String u16 = decodeStrict(data, zerosOdd > zerosEven ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_16BE);
+                if (u16 != null) { return u16; }
+            }
+        }
+        String utf8 = decodeStrict(data, StandardCharsets.UTF_8);
+        if (utf8 != null) { return utf8; }
         try {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) { bos.write(buf, 0, n); }
-            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            try { in.close(); } catch (Exception e) { /* 忽略 */ }
+            String gb = decodeStrict(data, java.nio.charset.Charset.forName("GB18030"));
+            if (gb != null) { return gb; }
+        } catch (Exception e) { /* 无 GB18030 支持时忽略 */ }
+        return new String(data, StandardCharsets.UTF_8);
+    }
+
+    private static String decodeStrict(byte[] data, java.nio.charset.Charset cs) {
+        try {
+            java.nio.charset.CharsetDecoder dec = cs.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+            return dec.decode(java.nio.ByteBuffer.wrap(data)).toString();
+        } catch (Exception e) {
+            return null;
         }
     }
 

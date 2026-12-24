@@ -49,6 +49,7 @@ public class ViewerActivity extends Activity {
     private TextView subView;
     private FrameLayout content;
     private WebView web;
+    private Button btnRead;
     private Button btnEdit;
     private Button btnShare;
 
@@ -64,6 +65,7 @@ public class ViewerActivity extends Activity {
         titleView = (TextView) findViewById(R.id.vTitle);
         subView = (TextView) findViewById(R.id.vSub);
         content = (FrameLayout) findViewById(R.id.vContent);
+        btnRead = (Button) findViewById(R.id.vBtnRead);
         btnEdit = (Button) findViewById(R.id.vBtnEdit);
         btnShare = (Button) findViewById(R.id.vBtnShare);
 
@@ -86,6 +88,16 @@ public class ViewerActivity extends Activity {
         btnShare.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { shareFile(); }
         });
+
+        // 「阅读」：小说阅读器风格（md / txt 等纯文本类）
+        if (canReadMode()) {
+            btnRead.setVisibility(View.VISIBLE);
+            btnRead.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openReader(); }
+            });
+        } else {
+            btnRead.setVisibility(View.GONE);
+        }
 
         // 「编辑」仅对 md/文本 类可用
         if (FileTypes.isEditableText(file.getName())) {
@@ -116,6 +128,31 @@ public class ViewerActivity extends Activity {
         });
 
         openByKind();
+    }
+
+    /* ------------------------ 阅读模式 ------------------------ */
+    /** 可作为「阅读模式」打开：md 与文本类（html/svg 这类标记源码不适合当小说读，排除） */
+    private boolean canReadMode() {
+        if (kind.equals(FileTypes.MD)) { return true; }
+        if (kind.equals(FileTypes.TEXT)) {
+            String e = FileTypes.extOf(file.getName());
+            return !(e.equals("html") || e.equals("htm") || e.equals("svg") || e.equals("svgz"));
+        }
+        return false;
+    }
+
+    private void openReader() {
+        try {
+            String text = NoteStore.readText(file);
+            if (kind.equals(FileTypes.MD)) { text = ReaderActivity.markdownToPlain(text); }
+            Intent it = new Intent(ViewerActivity.this, ReaderActivity.class);
+            it.putExtra("text", text);
+            it.putExtra("filePath", file.getAbsolutePath());
+            it.putExtra("name", stripExt(file.getName()));
+            startActivity(it);
+        } catch (Exception e) {
+            Toast.makeText(this, "无法进入阅读模式：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     /* ------------------------ 分发 ------------------------ */
@@ -513,26 +550,30 @@ public class ViewerActivity extends Activity {
 
     private void showActions() {
         final boolean canSave = FileTypes.canConvertToNote(kind) || kind.equals(FileTypes.TEXT);
-        String[] items = canSave
-                ? new String[]{"另存为笔记", "用其他应用打开", "分享", "详细信息"}
-                : new String[]{"用其他应用打开", "分享", "详细信息"};
+        final boolean canRead = canReadMode();
+        java.util.List<String> list = new java.util.ArrayList<String>();
+        if (canRead) { list.add("阅读模式"); }
+        if (canSave) { list.add("另存为笔记"); }
+        list.add("用其他应用打开");
+        list.add("分享");
+        list.add("详细信息");
+        final String[] items = list.toArray(new String[0]);
         new AlertDialog.Builder(this)
                 .setTitle(file.getName())
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        int base = canSave ? 1 : 0;
-                        if (canSave && which == 0) { convertToNote(); return; }
-                        if (which == base) { openWithSystem(); }
-                        else if (which == base + 1) { shareFile(); }
-                        else {
-                            new AlertDialog.Builder(ViewerActivity.this)
-                                    .setTitle("文件信息")
-                                    .setMessage("名称：" + file.getName() + "\n类型：" + FileTypes.labelOf(file.getName())
-                                            + "\n大小：" + TextUtil.fmtSize(file.length())
-                                            + "\n路径：" + file.getAbsolutePath())
-                                    .setPositiveButton("好", null)
-                                    .show();
-                        }
+                        String act = items[which];
+                        if (act.equals("阅读模式")) { openReader(); return; }
+                        if (act.equals("另存为笔记")) { convertToNote(); return; }
+                        if (act.equals("用其他应用打开")) { openWithSystem(); return; }
+                        if (act.equals("分享")) { shareFile(); return; }
+                        new AlertDialog.Builder(ViewerActivity.this)
+                                .setTitle("文件信息")
+                                .setMessage("名称：" + file.getName() + "\n类型：" + FileTypes.labelOf(file.getName())
+                                        + "\n大小：" + TextUtil.fmtSize(file.length())
+                                        + "\n路径：" + file.getAbsolutePath())
+                                .setPositiveButton("好", null)
+                                .show();
                     }
                 })
                 .show();

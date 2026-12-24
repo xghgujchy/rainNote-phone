@@ -38,6 +38,8 @@ public class AssetServer {
     private Thread thread;
     private int port = 0;
     private volatile File currentFile;
+    /** 阅读模式使用的纯文本（已由原生层统一转成 UTF-8 文本，md/富文本已抽取为纯文本） */
+    private volatile String readerText;
     private File richDir;
     private File imagesDir;
     private volatile boolean running = false;
@@ -60,6 +62,9 @@ public class AssetServer {
     }
 
     public void setCurrentFile(File f) { this.currentFile = f; }
+
+    public void setReaderText(String text) { this.readerText = text; }
+    public String getReaderText() { return readerText; }
 
     public int getPort() { return port; }
 
@@ -142,6 +147,13 @@ public class AssetServer {
                 serveCurrent(out, false);
             } else if (path.equals("/text")) {
                 serveCurrent(out, true);
+            } else if (path.equals("/reader")) {
+                String rt = readerText;
+                if (rt == null) {
+                    send(out, 404, "text/plain; charset=utf-8", "no reader text".getBytes("UTF-8"));
+                } else {
+                    send(out, 200, "text/plain; charset=utf-8", rt.getBytes("UTF-8"));
+                }
             } else if (path.startsWith("/rich/")) {
                 serveLocal(out, richDir, path.substring("/rich/".length()));
             } else if (path.startsWith("/img/")) {
@@ -162,9 +174,14 @@ public class AssetServer {
             send(out, 404, "text/plain; charset=utf-8", "no file".getBytes("UTF-8"));
             return;
         }
+        if (asText) {
+            // 文本途经统一解码（UTF-8 / GBK / UTF-16）后按 UTF-8 输出，避免中文 txt 乱码
+            byte[] text = NoteStore.readText(f).getBytes("UTF-8");
+            send(out, 200, "text/plain; charset=utf-8", text);
+            return;
+        }
         byte[] data = NoteStore.readBytes(f);
-        String mime = asText ? "text/plain; charset=utf-8" : FileTypes.mimeOf(f.getName());
-        send(out, 200, mime, data);
+        send(out, 200, FileTypes.mimeOf(f.getName()), data);
     }
 
     /** 提供本地目录（富文本编辑页 / 图片）中的文件，做目录越界校验 */

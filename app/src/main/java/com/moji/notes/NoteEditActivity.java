@@ -719,6 +719,7 @@ public class NoteEditActivity extends Activity implements RichEditorBridge.Host 
     /* ------------------------ 更多菜单 ------------------------ */
     private void showMoreMenu() {
         final String[] items = new String[]{
+                "进入阅读模式",
                 "Markdown 语法提示",
                 "导出为 Markdown (.md)", "导出为纯文本 (.txt)", "导出为 HTML (.html)",
                 "复制全部内容", "分享", "删除这篇笔记"
@@ -727,19 +728,45 @@ public class NoteEditActivity extends Activity implements RichEditorBridge.Host 
                 .setTitle("更多操作")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) {
+                        if (which == 0) { openReaderMode(); }
+                        else if (which == 1) {
                             if (richMode) { Toast.makeText(NoteEditActivity.this, "富文本页面无需 Markdown 语法，直接使用工具栏即可", Toast.LENGTH_SHORT).show(); }
                             else { openGuide(); }
                         }
-                        else if (which == 1) { exportAs("md"); }
-                        else if (which == 2) { exportAs("txt"); }
-                        else if (which == 3) { exportAs("html"); }
-                        else if (which == 4) { copyContent(); }
-                        else if (which == 5) { shareContent(); }
-                        else if (which == 6) { confirmDelete(); }
+                        else if (which == 2) { exportAs("md"); }
+                        else if (which == 3) { exportAs("txt"); }
+                        else if (which == 4) { exportAs("html"); }
+                        else if (which == 5) { copyContent(); }
+                        else if (which == 6) { shareContent(); }
+                        else if (which == 7) { confirmDelete(); }
                     }
                 })
                 .show();
+    }
+
+    /** 进入阅读模式：Markdown/纯文本直接读，富文本先转纯文本 */
+    private void openReaderMode() {
+        String title = titleInput.getText().toString().trim();
+        if (title.length() == 0) {
+            if (note != null) { title = note.title; }
+            else if (openFile != null) { title = stripExt(openFile.getName()); }
+            else { title = richMode ? "未命名页面" : "未命名笔记"; }
+        }
+        String text;
+        if (richMode) {
+            String html = currentRichHtml();
+            text = htmlToText(html == null || html.length() == 0 ? initialContent : html);
+        } else {
+            text = contentInput.getText().toString();
+        }
+        // 正文为空时回退到已保存的内容（如 openFile 初始内容）
+        if (text == null || text.trim().length() == 0) {
+            text = richMode ? htmlToText(initialContent) : initialContent;
+        }
+        Intent it = new Intent(this, ReaderActivity.class);
+        it.putExtra("text", text == null ? "" : text);
+        it.putExtra("name", title);
+        startActivity(it);
     }
 
     private void exportAs(String target) {

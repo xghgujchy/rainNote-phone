@@ -475,13 +475,15 @@ public class MainActivity extends Activity {
             in.close();
             NoteStore.writeBytes(target, bos.toByteArray());
             String kind = FileTypes.kindOf(target.getName());
-            if (FileTypes.MD.equals(kind) || FileTypes.TEXT.equals(kind)) {
+            if (FileTypes.MD.equals(kind)) {
+                // Markdown 打开即编辑
                 Intent it = new Intent(this, NoteEditActivity.class);
                 it.putExtra("openFilePath", target.getAbsolutePath());
                 it.putExtra("notebookId", currentNotebookId);
                 it.putExtra("sectionId", currentSectionId);
                 startActivity(it);
             } else {
+                // 其它（含 txt 等纯文本）进入查看页：可「阅读」（小说阅读器风格）/「转笔记」/「用其他应用打开」
                 Intent it = new Intent(this, ViewerActivity.class);
                 it.putExtra("filePath", target.getAbsolutePath());
                 startActivity(it);
@@ -540,7 +542,8 @@ public class MainActivity extends Activity {
                 emptyHint.setText("换个关键词试试，搜索会同时匹配标题和正文");
             } else {
                 emptyTitle.setText("这个分区还没有页面");
-                emptyHint.setText("点击右上角 + 新建 Markdown 页面或富文本页面，\n或点击文件夹图标打开 PDF / Word / Excel / 图片等文件");
+                emptyHint.setText("点击右上角 + 新建 Markdown 页面或富文本页面，\n或点击文件夹图标打开 TXT / PDF / Word / Excel 等文件");
+
             }
         }
         if (flashNoteId != null) {
@@ -593,20 +596,31 @@ public class MainActivity extends Activity {
         startActivity(it);
     }
 
+    /** 列表长按 → 阅读模式 */
+    private void openReaderFor(Note n) {
+        String content = store.readNoteContent(n);
+        String text = "html".equals(n.format) ? NoteEditActivity.htmlToText(content) : content;
+        Intent it = new Intent(this, ReaderActivity.class);
+        it.putExtra("text", text == null ? "" : text);
+        it.putExtra("name", n.title == null || n.title.length() == 0 ? "未命名笔记" : n.title);
+        startActivity(it);
+    }
+
     /* ------------------------ 页面操作（长按） ------------------------ */
     private void showNoteActions(final Note n) {
         boolean rich = "html".equals(n.format);
         final String[] items = new String[]{
-                "重命名", "移动到其他分区 / 笔记本", "导出为 " + (rich ? "HTML (.html)" : "Markdown (.md)"), "分享", "删除"
+                "阅读模式", "重命名", "移动到其他分区 / 笔记本", "导出为 " + (rich ? "HTML (.html)" : "Markdown (.md)"), "分享", "删除"
         };
         new AlertDialog.Builder(this)
                 .setTitle(n.title)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) { promptRename(n); }
-                        else if (which == 1) { showMoveDialog(n); }
-                        else if (which == 2) { exportNote(n); }
-                        else if (which == 3) { shareNote(n); }
+                        if (which == 0) { openReaderFor(n); }
+                        else if (which == 1) { promptRename(n); }
+                        else if (which == 2) { showMoveDialog(n); }
+                        else if (which == 3) { exportNote(n); }
+                        else if (which == 4) { shareNote(n); }
                         else { confirmDelete(n); }
                     }
                 })
