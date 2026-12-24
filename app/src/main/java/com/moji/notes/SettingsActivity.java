@@ -38,6 +38,8 @@ public class SettingsActivity extends Activity {
     private boolean checking = false;
     private boolean downloading = false;
     private boolean installing = false;
+    private boolean downloadFailed = false;
+    private String downloadFailReason = "";
     private File apkFile;
 
     @Override
@@ -71,6 +73,8 @@ public class SettingsActivity extends Activity {
             @Override public void onClick(View v) {
                 if (installing) {
                     installApk();
+                } else if (downloadFailed) {
+                    showDownloadFailedDialog();
                 } else {
                     startDownload();
                 }
@@ -114,6 +118,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void render(UpdateChecker.Result r, boolean manual) {
+        downloadFailed = false;
         currentView.setText(r.current);
         if (!r.ok) {
             badgeView.setVisibility(View.GONE);
@@ -170,6 +175,7 @@ public class SettingsActivity extends Activity {
     private void startDownload() {
         if (downloading || last == null || !last.hasUpdate || last.assetUrl == null || last.assetUrl.length() == 0) { return; }
         downloading = true;
+        downloadFailed = false;
         btnUpdate.setEnabled(false);
         btnUpdate.setText("下载中…");
         btnCheck.setEnabled(false);
@@ -189,9 +195,22 @@ public class SettingsActivity extends Activity {
                 final File target = new File(dir, last.assetName == null || last.assetName.length() == 0 ? "rainNote-update.apk" : last.assetName);
                 final int[] lastPercent = new int[]{-1};
                 final long[] lastTick = new long[]{0};
-                boolean ok = UpdateChecker.download(url, target, size, new UpdateChecker.Progress() {
+                final int[] tries = new int[]{0};
+                boolean ok = UpdateChecker.downloadWithFallback(url, target, size, new UpdateChecker.Progress() {
                     @Override public void onProgress(final long got, final long total) {
                         long now = System.currentTimeMillis();
+                        if (got == 0) {
+                            // 切换线路重试
+                            tries[0]++;
+                            lastPercent[0] = -1;
+                            runOnUiThread(new Runnable() {
+                                @Override public void run() {
+                                    progressBar.setProgress(0);
+                                    progressText.setText("直连较慢或不通，正在切换加速线路（第 " + tries[0] + " 条）…");
+                                }
+                            });
+                            return;
+                        }
                         int pct = total > 0 ? (int) Math.min(100, got * 100 / total) : 0;
                         if (pct == lastPercent[0] && now - lastTick[0] < 200) { return; }
                         lastPercent[0] = pct; lastTick[0] = now;
@@ -207,6 +226,7 @@ public class SettingsActivity extends Activity {
                     }
                 });
                 final boolean success = ok;
+                final String failReason = UpdateChecker.lastError();
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         downloading = false;
@@ -221,13 +241,43 @@ public class SettingsActivity extends Activity {
                             Toast.makeText(SettingsActivity.this, "下载完成", Toast.LENGTH_SHORT).show();
                         } else {
                             hideProgress();
-                            setStatus("下载失败，请检查网络后重试。", 2);
-                            btnUpdate.setText("立即更新");
+                            downloadFailed = true;
+                            downloadFailReason = (failReason == null || failReason.length() == 0) ? "" : failReason;
+                            setStatus((failReason == null || failReason.length() == 0)
+                                    ? "下载失败，请检查网络后重试。"
+                                    : ("下载失败：" + failReason), 2);
+                            // 失败后按钮变为「重试 / 手动下载」，点它可选择用浏览器/下载工具从镜像下载
+                            btnUpdate.setText("重试 / 手动下载");
+                            // 同时直接弹出补救选项，减少一步操作
+                            showDownloadFailedDialog();
                         }
                     }
                 });
             }
         }, "rainNote-update-download").start();
+    }
+
+    /* ------------------------ 下载失败后的补救 ------------------------ */
+    private void showDownloadFailedDialog() {
+        final String raw = last != null && last.assetUrl != null ? last.assetUrl : "";
+        if (raw.length() == 0) { return; }
+        final String[] labels = new String[]{"重试（自动，直连不通会切镜像）", "用浏览器 / 下载工具下载（镜像）", "用浏览器 / 下载工具下载（GitHub 直连）"};
+        final String[] urls = new String[]{"", UpdateChecker.manualUrl(raw), raw};
+        new AlertDialog.Builder(this)
+                .setTitle("下载失败")
+                .setMessage(downloadFailReason.length() > 0 ? downloadFailReason : "网络无法连接 GitHub 文件服务器，请切换网络后重试。")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) { startDownload(); return; }
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(urls[which])));
+                        } catch (Exception e) {
+                            Toast.makeText(SettingsActivity.this, "没有可打开网页的应用", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     /* ------------------------ 安装 ------------------------ */

@@ -47,7 +47,10 @@ public class UpdateChecker {
         public String message = "";
     }
 
-    private static final Handler main = new Handler(Looper.getMainLooper());
+    /** 惰性创建主线程 Handler（避免类加载时就依赖 Android 框架，方便在 JVM 上做下载逻辑测试） */
+    private static Handler mainHandler() {
+        return new Handler(Looper.getMainLooper());
+    }
 
     public static String currentVersion(Context ctx) {
         try {
@@ -95,7 +98,7 @@ public class UpdateChecker {
         new Thread(new Runnable() {
             @Override public void run() {
                 final Result info = doCheck(base);
-                main.post(new Runnable() { @Override public void run() { cb.onResult(info); } });
+                mainHandler().post(new Runnable() { @Override public void run() { cb.onResult(info); } });
             }
         }, "rainNote-update-check").start();
     }
@@ -212,34 +215,134 @@ public class UpdateChecker {
         void onProgress(long got, long total);
     }
 
-    /** 同步下载到 file；返回 true 成功 */
+    /**
+     * 下载加速镜像：直连 github.com → release-assets.githubusercontent.com 在部分网络下会被阻断，
+     * 直连失败后按顺序换这些镜像重试（均为公开的 GitHub 文件加速服务，只做 302 或转发）。
+     * 可用 RAINNOTE_MIRRORS 环境变量之外的常量修改；留空表示只用直连。
+     */
+    static String[] MIRRORS = new String[]{
+            "https://ghproxy.net/",
+            "https://gh-proxy.com/",
+            "https://ghfast.top/"
+    };
+
+    private static String lastError = "";
+
+    /** 最近一次下载失败的原因（friendly 文案），供界面显示 */
+    public static String lastError() { return lastError == null ? "" : lastError; }
+
+    /** 供「手动下载」使用：优先返回第一条镜像地址，没有可用镜像时原样返回 */
+    public static String manualUrl(String url) {
+        if (url == null || url.length() == 0) { return ""; }
+        if (url.startsWith("https://github.com/") && MIRRORS.length > 0) {
+            return viaMirror(MIRRORS[0], url);
+        }
+        return url;
+    }
+
+    /** 把下载地址包成镜像地址：镜像前缀 + 原始完整地址 */
+    static String viaMirror(String mirror, String url) {
+        if (mirror == null || mirror.length() == 0) { return url; }
+        if (!mirror.endsWith("/")) { mirror = mirror + "/"; }
+        return mirror + url;
+    }
+
+    /**
+     * 带镜像重试的下载：依次尝试直连与各镜像，任何一次成功即返回 true。
+     * 每次尝试都会清掉半成品（.part），避免残留文件被误判为成功。
+     */
+    public static boolean downloadWithFallback(String url, File target, long expectedSize, Progress cb) {
+        java.util.List<String> urls = new java.util.ArrayList<String>();
+        urls.add(url);
+        if (url != null && (url.startsWith("https://github.com/") || url.startsWith("http://github.com/"))) {
+            for (String m : MIRRORS) { urls.add(viaMirror(m, url)); }
+        }
+        // 优先保留"更能说明问题"的失败原因：数据校验失败(size/badapk) > HTTP 状态码 > 连接失败
+        String best = "";
+        for (int i = 0; i < urls.size(); i++) {
+            if (i > 0 && cb != null) {
+                // 通知界面已切换线路（got=0 表示重新开始）
+                try { cb.onProgress(0, expectedSize); } catch (Exception e) { /* ignore */ }
+            }
+            String err = downloadOne(urls.get(i), target, expectedSize, cb, i == 0 ? 12000 : 8000);
+            if (err == null) {
+                lastError = "";
+                return true;
+            }
+            if (best.length() == 0) { best = err; continue; }
+            int rankNew = errRank(best);
+            int rankCur = errRank(err);
+            if (rankCur > rankNew) { best = err; }
+        }
+        lastError = describeFailure(best, urls.size());
+        return false;
+    }
+
+    /** 失败原因的"信息量"排序：数字越大越优先展示 */
+    private static int errRank(String err) {
+        if (err == null) { return 0; }
+        if (err.startsWith("size:") || err.startsWith("badapk")) { return 4; }
+        if (err.startsWith("http:")) { return 3; }
+        if (err.startsWith("empty")) { return 2; }
+        return 1; // conn:...
+    }
+
+    /** 兼容旧调用：只走直连，但底层同样带上失败原因 */
     public static boolean download(String url, File target, long expectedSize, Progress cb) {
+        String err = downloadOne(url, target, expectedSize, cb, 12000);
+        if (err == null) { lastError = ""; return true; }
+        lastError = describeFailure(err, 1);
+        return false;
+    }
+
+    private static String describeFailure(String err, int attempts) {
+        if (err == null) { return ""; }
+        if (err.startsWith("conn:")) {
+            return attempts > 1
+                    ? "网络无法连接 GitHub 文件服务器（已尝试直连与 " + (attempts - 1) + " 个镜像），请切换网络后重试，或到发布页手动下载"
+                    : "网络无法连接 GitHub 文件服务器，请切换网络后重试，或到发布页手动下载";
+        }
+        if (err.startsWith("http:")) {
+            return "下载失败（服务器返回" + err.substring(5) + "），请稍后重试或到发布页手动下载";
+        }
+        if (err.startsWith("empty:")) { return "下载得到的安装包为空，请稍后重试"; }
+        if (err.startsWith("badapk:")) { return "下载的文件不是有效的 APK（可能被网络劫持或镜像返回了错误页面），请重试或到发布页手动下载"; }
+        if (err.startsWith("size:")) { return "下载不完整（" + err.substring(5) + "），请检查网络后重试"; }
+        return "下载失败，请检查网络后重试";
+    }
+
+    /**
+     * 单次下载尝试（跟随最多 3 次重定向）。
+     * 成功返回 null；失败返回 "conn:..." / "http:404" / "empty" / "size:got/total" 等原因。
+     */
+    private static String downloadOne(String url, File target, long expectedSize, Progress cb, int connectTimeout) {
         HttpURLConnection conn = null;
         InputStream in = null;
         FileOutputStream out = null;
+        File tmp = new File(target.getAbsolutePath() + ".part");
         try {
             URL u = new URL(url);
+            int code = -1;
             for (int redirect = 0; redirect < 4; redirect++) {
                 conn = (HttpURLConnection) u.openConnection();
                 conn.setInstanceFollowRedirects(false);
-                conn.setConnectTimeout(20000);
-                conn.setReadTimeout(60000);
+                conn.setConnectTimeout(connectTimeout);
+                conn.setReadTimeout(45000);
                 conn.setRequestProperty("User-Agent", "rainNote-Updater");
-                conn.setRequestProperty("Accept", "application/octet-stream");
-                int code = conn.getResponseCode();
+                conn.setRequestProperty("Accept", "application/octet-stream,*/*");
+                code = conn.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String loc = conn.getHeaderField("Location");
                     conn.disconnect();
-                    if (loc == null) { return false; }
+                    if (loc == null) { return "http:redirect"; }
                     u = new URL(loc);
                     continue;
                 }
-                if (code != 200) { return false; }
                 break;
             }
+            if (code != 200) { return "http:" + code; }
             long total = conn.getContentLength();
             if (total <= 0) { total = expectedSize; }
-            File tmp = new File(target.getAbsolutePath() + ".part");
             if (tmp.exists()) { tmp.delete(); }
             in = conn.getInputStream();
             out = new FileOutputStream(tmp);
@@ -254,6 +357,15 @@ public class UpdateChecker {
             out.flush();
             out.close();
             out = null;
+            if (got <= 0) { tmp.delete(); return "empty"; }
+            // 完整性校验：GitHub 会给准确长度；镜像若截断这里能发现
+            long expect = expectedSize > 0 ? expectedSize : total;
+            if (expect > 0 && got != expect) {
+                tmp.delete();
+                return "size:" + got + "/" + expect;
+            }
+            // APK 头校验：本地文件头应为 "PK"
+            if (!looksLikeApk(tmp)) { tmp.delete(); return "badapk"; }
             if (target.exists()) { target.delete(); }
             if (!tmp.renameTo(target)) {
                 // 重命名失败时退回复制
@@ -265,13 +377,29 @@ public class UpdateChecker {
                 fo.close(); fi.close();
                 tmp.delete();
             }
-            return target.exists() && target.length() > 0;
+            return target.exists() && target.length() > 0 ? null : "empty";
         } catch (Exception e) {
-            return false;
+            // 连接类异常（DNS / 超时 / TLS 握手失败 / 连接重置）
+            String m = e.getMessage() == null ? e.toString() : e.getMessage();
+            return "conn:" + m;
         } finally {
             try { if (in != null) { in.close(); } } catch (Exception e) { /* ignore */ }
             try { if (out != null) { out.close(); } } catch (Exception e) { /* ignore */ }
             if (conn != null) { try { conn.disconnect(); } catch (Exception e) { /* ignore */ } }
+        }
+    }
+
+    private static boolean looksLikeApk(File f) {
+        java.io.FileInputStream fis = null;
+        try {
+            fis = new java.io.FileInputStream(f);
+            byte[] b = new byte[4];
+            int n = fis.read(b);
+            return n >= 2 && b[0] == 'P' && b[1] == 'K';
+        } catch (Exception e) {
+            return false;
+        } finally {
+            try { if (fis != null) { fis.close(); } } catch (Exception e) { /* ignore */ }
         }
     }
 }
