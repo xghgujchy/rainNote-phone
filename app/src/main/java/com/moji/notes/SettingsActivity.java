@@ -38,6 +38,7 @@ public class SettingsActivity extends Activity {
     private boolean checking = false;
     private boolean downloading = false;
     private boolean installing = false;
+    private boolean awaitingInstallPermission = false;
     private boolean downloadFailed = false;
     private String downloadFailReason = "";
     private File apkFile;
@@ -65,16 +66,16 @@ public class SettingsActivity extends Activity {
         });
         btnCheck.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (downloading || installing) { return; }
+                if (downloading) { return; }
                 startCheck(true);
             }
         });
         btnUpdate.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (installing) {
-                    installApk();
-                } else if (downloadFailed) {
+                if (downloadFailed) {
                     showDownloadFailedDialog();
+                } else if (apkFile != null && apkFile.exists()) {
+                    installApk();
                 } else {
                     startDownload();
                 }
@@ -119,6 +120,12 @@ public class SettingsActivity extends Activity {
 
     private void render(UpdateChecker.Result r, boolean manual) {
         downloadFailed = false;
+        installing = false;
+        awaitingInstallPermission = false;
+        // 重新检查后，只有已下载的安装包正好就是最新版附件时才保留，否则要求重新下载
+        if (apkFile != null && (r.assetName == null || !apkFile.getName().equals(r.assetName))) {
+            apkFile = null;
+        }
         currentView.setText(r.current);
         if (!r.ok) {
             badgeView.setVisibility(View.GONE);
@@ -148,8 +155,13 @@ public class SettingsActivity extends Activity {
                 btnUpdate.setVisibility(View.GONE);
             } else {
                 btnUpdate.setVisibility(View.VISIBLE);
-                btnUpdate.setText("立即更新");
                 btnUpdate.setEnabled(true);
+                if (apkFile != null && apkFile.exists()) {
+                    btnUpdate.setText("安装更新");
+                    setStatus("安装包已下载完成。点击「安装更新」打开系统安装界面。", 1);
+                } else {
+                    btnUpdate.setText("立即更新");
+                }
             }
             btnRelease.setVisibility(View.VISIBLE);
         } else {
@@ -176,6 +188,7 @@ public class SettingsActivity extends Activity {
         if (downloading || last == null || !last.hasUpdate || last.assetUrl == null || last.assetUrl.length() == 0) { return; }
         downloading = true;
         downloadFailed = false;
+        installing = false;
         btnUpdate.setEnabled(false);
         btnUpdate.setText("下载中…");
         btnCheck.setEnabled(false);
@@ -234,11 +247,14 @@ public class SettingsActivity extends Activity {
                         btnUpdate.setEnabled(true);
                         if (success) {
                             apkFile = target;
+                            installing = true;
                             progressBar.setProgress(100);
                             progressText.setText("下载完成：" + target.getName() + "（" + TextUtil.fmtSize(target.length()) + "）");
-                            setStatus("安装包已下载完成。点击「安装更新」打开系统安装界面。", 1);
+                            setStatus("安装包已下载完成，正在打开系统安装界面…", 1);
                             btnUpdate.setText("安装更新");
-                            Toast.makeText(SettingsActivity.this, "下载完成", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(SettingsActivity.this, "下载完成，正在打开系统安装界面", Toast.LENGTH_SHORT).show();
+                            // 下载完成直接调起系统安装界面，无需再点一次按钮
+                            installApk();
                         } else {
                             hideProgress();
                             downloadFailed = true;
@@ -283,15 +299,17 @@ public class SettingsActivity extends Activity {
     /* ------------------------ 安装 ------------------------ */
     private void installApk() {
         if (apkFile == null || !apkFile.exists()) {
+            installing = false;
             setStatus("安装包不存在，请重新下载。", 2);
             btnUpdate.setText("立即更新");
             return;
         }
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
             // 需要用户允许「安装未知应用」
+            awaitingInstallPermission = true;
             new AlertDialog.Builder(this)
                     .setTitle("需要允许安装应用")
-                    .setMessage("系统限制：需要允许 rainNote 安装未知来源的应用，才能完成更新。点击「去设置」开启后返回本页再点「安装更新」。")
+                    .setMessage("系统限制：需要允许 rainNote 安装未知来源的应用，才能完成更新。点击「去设置」开启后返回本页，会自动继续打开系统安装界面。")
                     .setPositiveButton("去设置", new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface dialog, int which) {
                             try {
@@ -302,7 +320,11 @@ public class SettingsActivity extends Activity {
                             }
                         }
                     })
-                    .setNegativeButton("取消", null)
+                    .setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            awaitingInstallPermission = false;
+                        }
+                    })
                     .show();
             return;
         }
@@ -315,18 +337,31 @@ public class SettingsActivity extends Activity {
             it.setClipData(android.content.ClipData.newUri(getContentResolver(), "rainNote", uri));
             startActivity(it);
         } catch (Exception e) {
-            installing = false;
-            setStatus("无法打开系统安装界面：" + e.getMessage(), 2);
+            // 部分机型不支持 ACTION_VIEW + package-archive，退回旧版安装 Intent
+            try {
+                Intent it2 = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+                Uri uri2 = Uri.parse("content://" + LocalFileProvider.AUTHORITY + "/" + relativeToFilesDir(apkFile));
+                it2.setDataAndType(uri2, "application/vnd.android.package-archive");
+                it2.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                it2.setClipData(android.content.ClipData.newUri(getContentResolver(), "rainNote", uri2));
+                startActivity(it2);
+            } catch (Exception e2) {
+                installing = false;
+                setStatus("无法打开系统安装界面：" + e2.getMessage(), 2);
+            }
         }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // 从「未知来源安装」设置页返回后，若已授权可自动提示
-        if (installing && apkFile != null && apkFile.exists()) {
-            if (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()) {
-                setStatus("已获得安装权限，点击「安装更新」继续。", 1);
+        // 从「未知来源安装」设置页返回后，若已授权则自动继续打开系统安装界面
+        if (awaitingInstallPermission) {
+            awaitingInstallPermission = false;
+            if (apkFile != null && apkFile.exists()
+                    && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+                installing = true;
+                installApk();
             }
         }
     }

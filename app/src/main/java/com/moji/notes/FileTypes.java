@@ -93,6 +93,7 @@ public class FileTypes {
         if (e.equals("json")) { return "application/json"; }
         if (e.equals("mp3")) { return "audio/mpeg"; }
         if (e.equals("mp4")) { return "video/mp4"; }
+        if (e.equals("apk")) { return "application/vnd.android.package-archive"; }
         return "application/octet-stream";
     }
 
