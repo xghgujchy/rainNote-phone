@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Word 转 PDF</title>
+<style>
+html, body { margin: 0; padding: 0; background: #fff; color: #1f2328; }
+body { font-family: "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 10.5pt; line-height: 1.72; word-wrap: break-word; overflow-wrap: anywhere; }
+#print-doc { padding: 0; }
+#print-doc p { margin: 0 0 8pt; }
+#print-doc h1, #print-doc h2, #print-doc h3, #print-doc h4, #print-doc h5, #print-doc h6 { color: #0f172a; line-height: 1.35; margin: 14pt 0 7pt; page-break-after: avoid; }
+#print-doc h1 { font-size: 20pt; margin-top: 0; }
+#print-doc h2 { font-size: 16pt; }
+#print-doc h3 { font-size: 13.5pt; }
+#print-doc h4 { font-size: 12pt; }
+#print-doc h5 { font-size: 11pt; }
+#print-doc h6 { font-size: 10.5pt; }
+#print-doc strong, #print-doc b { font-weight: 700; }
+#print-doc a { color: #2563eb; text-decoration: underline; }
+#print-doc ul, #print-doc ol { margin: 0 0 8pt; padding-left: 22pt; }
+#print-doc li { margin: 2pt 0; }
+#print-doc table { border-collapse: collapse; width: 100%; margin: 8pt 0 10pt; page-break-inside: avoid; }
+#print-doc th, #print-doc td { border: 1px solid #9aa4b2; padding: 4pt 6pt; vertical-align: top; text-align: left; word-break: break-word; }
+#print-doc th { background: #eef2f7; font-weight: 700; }
+#print-doc blockquote { margin: 8pt 0; padding: 4pt 10pt; border-left: 3pt solid #3b82f6; background: #f1f5ff; color: #334155; }
+#print-doc pre { margin: 8pt 0; padding: 8pt 10pt; background: #f6f8fa; border: 1px solid #e2e8f0; border-radius: 3pt; font-family: Consolas, monospace; font-size: 9pt; line-height: 1.5; white-space: pre-wrap; word-break: break-all; page-break-inside: avoid; }
+#print-doc code { font-family: Consolas, monospace; font-size: 9.5pt; background: #f1f5f9; padding: 0 3pt; border-radius: 2pt; }
+#print-doc pre code { background: transparent; padding: 0; }
+#print-doc img { max-width: 100%; height: auto; page-break-inside: avoid; }
+#print-doc hr { border: 0; border-top: 1px solid #cbd5e1; margin: 12pt 0; }
+/* 转换状态浮层：生成真正的打印内容前隐藏 */
+.conv-status { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; background: #F6F5F2; color: #1C1B19; text-align: center; font-family: sans-serif; }
+.conv-status b { font-size: 16px; }
+.conv-status span { font-size: 13px; color: #57534E; line-height: 1.6; }
+.conv-spinner { width: 30px; height: 30px; border: 3px solid #E7E3DC; border-top-color: #2563EB; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.conv-status.err .conv-spinner { display: none; }
+.conv-status.err b { color: #DC2626; }
+@media print { .conv-status { display: none !important; } }
+</style>
+</head>
+<body>
+<div id="convStatus" class="conv-status">
+  <div class="conv-spinner"></div>
+  <b id="convTitle">正在生成 PDF…</b>
+  <span id="convText">正在解析 Word 文档并排版</span>
+</div>
+<div id="print-doc"></div>
+<script src="/js/mammoth.min.js"></script>
+<script src="/web/docx2pdf.js"></script>
+</body>
+</html>

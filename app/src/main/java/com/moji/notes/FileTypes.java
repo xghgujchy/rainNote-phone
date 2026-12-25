@@ -91,6 +91,11 @@ public class FileTypes {
         if (e.equals("html") || e.equals("htm")) { return "text/html"; }
         if (e.equals("txt") || e.equals("md") || e.equals("log")) { return "text/plain"; }
         if (e.equals("json")) { return "application/json"; }
+        if (e.equals("docx")) { return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"; }
+        if (e.equals("xlsx")) { return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; }
+        if (e.equals("pptx")) { return "application/vnd.openxmlformats-officedocument.presentationml.presentation"; }
+        if (e.equals("epub")) { return "application/epub+zip"; }
+        if (e.equals("zip")) { return "application/zip"; }
         if (e.equals("mp3")) { return "audio/mpeg"; }
         if (e.equals("mp4")) { return "video/mp4"; }
         if (e.equals("apk")) { return "application/vnd.android.package-archive"; }

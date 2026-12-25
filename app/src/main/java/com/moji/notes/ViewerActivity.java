@@ -6,13 +6,23 @@ import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.pdf.PdfDocument;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -30,6 +40,7 @@ import android.widget.Toast;
 import android.widget.VideoView;
 
 import java.io.File;
+import java.io.IOException;
 
 /**
  * 文件查看页：按类型分发
@@ -50,11 +61,17 @@ public class ViewerActivity extends Activity {
     private FrameLayout content;
     private WebView web;
     private Button btnRead;
+    private Button btnConvert;
     private Button btnEdit;
     private Button btnShare;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean webReady = false;
+
+    /* 格式转换（Word ↔ PDF）状态 */
+    private WebView convWeb;
+    private View savedContent;
+    private boolean converting = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,6 +83,7 @@ public class ViewerActivity extends Activity {
         subView = (TextView) findViewById(R.id.vSub);
         content = (FrameLayout) findViewById(R.id.vContent);
         btnRead = (Button) findViewById(R.id.vBtnRead);
+        btnConvert = (Button) findViewById(R.id.vBtnConvert);
         btnEdit = (Button) findViewById(R.id.vBtnEdit);
         btnShare = (Button) findViewById(R.id.vBtnShare);
 
@@ -120,6 +138,22 @@ public class ViewerActivity extends Activity {
             });
         } else {
             btnEdit.setVisibility(View.GONE);
+        }
+
+        // 「转 PDF / 转 Word」：Word 文档与 PDF 双向转换
+        btnConvert.setVisibility(View.GONE);
+        if (kind.equals(FileTypes.DOCX)) {
+            btnConvert.setVisibility(View.VISIBLE);
+            btnConvert.setText("转 PDF");
+            btnConvert.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { convertDocxToPdf(); }
+            });
+        } else if (kind.equals(FileTypes.PDF)) {
+            btnConvert.setVisibility(View.VISIBLE);
+            btnConvert.setText("转 Word");
+            btnConvert.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { convertPdfToWord(); }
+            });
         }
 
         // 更多操作
@@ -505,6 +539,525 @@ public class ViewerActivity extends Activity {
         return sb.toString();
     }
 
+    /* ------------------------ Word ↔ PDF 转换 ------------------------ */
+    /** Word (.docx) → PDF：WebView 排版 → 系统打印适配器写入本地 PDF（失败回退纯文字排版） */
+    private void convertDocxToPdf() {
+        if (converting) { return; }
+        startConvertPage("docx2pdf.html");
+    }
+
+    /** PDF → Word (.docx)：pdf.js 提取文字重组段落 → JSZip 生成 docx 回传保存 */
+    private void convertPdfToWord() {
+        if (converting) { return; }
+        startConvertPage("pdf2docx.html");
+    }
+
+    private void startConvertPage(final String page) {
+        converting = true;
+        if (btnConvert != null) { btnConvert.setEnabled(false); }
+        final AssetServer server = AssetServer.get(this);
+        server.setCurrentFile(file);
+        server.start();
+        showConvertPage();
+        final WebView wv = convWeb;
+        wv.setWebViewClient(new WebViewClient() {
+            @Override public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                if (converting) { onConvertError("页面加载失败：" + description); }
+            }
+        });
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final int port = server.awaitPort(3000);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (convWeb == null || !converting) { return; }
+                        if (port <= 0) { onConvertError("本地渲染服务启动失败，请重试"); return; }
+                        convWeb.loadUrl("http://127.0.0.1:" + port + "/web/" + page + "?name=" + Uri.encode(file.getName()));
+                    }
+                });
+            }
+        }, "moji-convert-load").start();
+    }
+
+    private void showConvertPage() {
+        if (content.getChildCount() > 0) { savedContent = content.getChildAt(0); }
+        content.removeAllViews();
+        WebView wv = new WebView(this);
+        wv.setBackgroundColor(Color.parseColor("#F6F5F2"));
+        wv.getSettings().setJavaScriptEnabled(true);
+        wv.getSettings().setDomStorageEnabled(true);
+        wv.getSettings().setAllowFileAccess(false);
+        wv.getSettings().setAllowContentAccess(false);
+        wv.addJavascriptInterface(new ConvertBridge(), "MojiConvert");
+        convWeb = wv;
+        content.addView(wv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** 销毁转换页并把原来的查看视图放回去 */
+    private void restoreViewerAfterConvert() {
+        if (convWeb != null) {
+            try {
+                content.removeView(convWeb);
+                convWeb.removeJavascriptInterface("MojiConvert");
+                convWeb.loadUrl("about:blank");
+                convWeb.destroy();
+            } catch (Exception e) { /* 忽略 */ }
+            convWeb = null;
+        }
+        content.removeAllViews();
+        if (savedContent != null) {
+            try {
+                ViewGroup parent = (ViewGroup) savedContent.getParent();
+                if (parent != null) { parent.removeView(savedContent); }
+            } catch (Exception e) { /* 忽略 */ }
+            content.addView(savedContent, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            savedContent = null;
+        }
+    }
+
+    private class ConvertBridge {
+        @JavascriptInterface
+        public void onReady() {
+            ui.post(new Runnable() { @Override public void run() { renderDocxFromPage(); } });
+        }
+
+        @JavascriptInterface
+        public void onDocx(final String base64, final String baseName) {
+            ui.post(new Runnable() { @Override public void run() { saveConvertedDocx(base64, baseName); } });
+        }
+
+        @JavascriptInterface
+        public void onError(final String msg) {
+            ui.post(new Runnable() { @Override public void run() { onConvertError(msg); } });
+        }
+    }
+
+    /** 从转换页面取结构化模型（window.__mojiDocModel），在后台用 PdfDocument 绘制成 PDF */
+    private void renderDocxFromPage() {
+        final WebView wv = convWeb;
+        if (wv == null) { return; }
+        final File out;
+        try {
+            out = newExportFile(stripExt(file.getName()) + ".pdf");
+        } catch (Exception e) {
+            onConvertError("无法创建输出文件：" + e.getMessage());
+            return;
+        }
+        wv.evaluateJavascript("(function(){try{return JSON.stringify(window.__mojiDocModel?window.__mojiDocModel():null)}catch(e){return ''}})()",
+                new android.webkit.ValueCallback<String>() {
+                    @Override public void onReceiveValue(String value) {
+                        final String json = decodeJsString(value);
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                boolean ok = false;
+                                try { ok = writeDocxModelPdf(json, out); } catch (Throwable t) { ok = false; }
+                                final boolean success = ok;
+                                ui.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (success && out.length() > 600) { onConvertSuccess(out, "PDF"); }
+                                        else { fallbackTextPdf(out, "文档排版失败"); }
+                                    }
+                                });
+                            }
+                        }, "moji-docx-pdf").start();
+                    }
+                });
+    }
+
+    /** 按结构化模型（标题/段落/列表/表格/图片/引用/代码块）用系统字体绘制多页 A4 PDF */
+    private boolean writeDocxModelPdf(String json, File out) {
+        if (json == null || json.trim().length() == 0) { return false; }
+        PdfDocument pdf = new PdfDocument();
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(json);
+            org.json.JSONArray blocks = root.optJSONArray("blocks");
+            if (blocks == null || blocks.length() == 0) { return false; }
+            PdfCanvas pc = new PdfCanvas(pdf);
+            for (int i = 0; i < blocks.length(); i++) {
+                org.json.JSONObject b = blocks.optJSONObject(i);
+                if (b == null) { continue; }
+                String type = b.optString("t", "p");
+                if ("h".equals(type)) {
+                    int lvl = b.optInt("l", 1);
+                    float size = lvl <= 1 ? 20f : (lvl == 2 ? 15.5f : (lvl == 3 ? 13.5f : 12f));
+                    pc.drawText(b.optString("text", ""), size, true, 0xFF0F172A, lvl <= 2 ? 14f : 10f, 6f, 0f, 1.45f);
+                } else if ("li".equals(type)) {
+                    boolean ordered = b.optInt("o", 0) == 1;
+                    String prefix;
+                    if (ordered) { pc.orderedCount++; prefix = pc.orderedCount + ". "; }
+                    else { pc.orderedCount = 0; prefix = "• "; }
+                    pc.drawText(prefix + b.optString("text", ""), 11f, false, 0xFF1F2328, 2f, 4f, 14f, 1.6f);
+                } else if ("table".equals(type)) {
+                    pc.orderedCount = 0;
+                    org.json.JSONArray rows = b.optJSONArray("rows");
+                    if (rows != null) { pc.drawTable(rows); }
+                } else if ("img".equals(type)) {
+                    pc.orderedCount = 0;
+                    pc.drawImage(b.optString("data", ""));
+                } else if ("quote".equals(type)) {
+                    pc.orderedCount = 0;
+                    pc.drawQuote(b.optString("text", ""));
+                } else if ("pre".equals(type)) {
+                    pc.orderedCount = 0;
+                    pc.drawPre(b.optString("text", ""));
+                } else {
+                    pc.orderedCount = 0;
+                    pc.drawText(b.optString("text", ""), 11f, false, 0xFF1F2328, 2f, 7f, 0f, 1.65f);
+                }
+            }
+            pc.finish();
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+            try {
+                pdf.writeTo(fos);
+            } finally {
+                try { fos.close(); } catch (Exception e) { /* 忽略 */ }
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            try { pdf.close(); } catch (Exception e) { /* 忽略 */ }
+        }
+    }
+
+    /** A4 PDF 排版画布（PdfDocument + StaticLayout） */
+    private class PdfCanvas {
+        final PdfDocument pdf;
+        final int pageW = 595, pageH = 842, margin = 42;
+        final int contentW = pageW - margin * 2, contentH = pageH - margin * 2;
+        final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        PdfDocument.Page page;
+        Canvas canvas;
+        float y;
+        int pageNo = 1;
+        int orderedCount = 0;
+
+        PdfCanvas(PdfDocument pdf) {
+            this.pdf = pdf;
+            newPage();
+        }
+
+        void newPage() {
+            if (page != null) { pdf.finishPage(page); }
+            PdfDocument.PageInfo info = new PdfDocument.PageInfo.Builder(pageW, pageH, pageNo++).create();
+            page = pdf.startPage(info);
+            canvas = page.getCanvas();
+            y = margin;
+        }
+
+        void finish() {
+            if (page != null) { pdf.finishPage(page); page = null; }
+        }
+
+        StaticLayout makeLayout(String text, float size, boolean bold, int color, float width, float lineMul, boolean mono) {
+            TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            tp.setTextSize(size);
+            tp.setColor(color);
+            tp.setTypeface(mono ? Typeface.MONOSPACE : (bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT));
+            return StaticLayout.Builder.obtain(text, 0, text.length(), tp, Math.max(1, Math.round(width)))
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(0f, lineMul)
+                    .setIncludePad(false)
+                    .build();
+        }
+
+        /** 绘制一个已排版块（自动分页；bgColor 非 0 时画浅色底） */
+        void drawLayout(StaticLayout layout, float indent, float before, float after, int bgColor) {
+            int lines = layout.getLineCount();
+            if (lines <= 0) { return; }
+            float minH = Math.min(layout.getHeight(), contentH);
+            if (y + before + minH > pageH - margin && y > margin + 0.5f) {
+                newPage();
+            } else {
+                y += before;
+            }
+            int line = 0;
+            while (line < lines) {
+                int start = line;
+                float top = layout.getLineTop(start);
+                float avail = pageH - margin - y;
+                while (line < lines && layout.getLineBottom(line) - top <= avail) { line++; }
+                if (line == start) {
+                    if (y > margin + 0.5f) { newPage(); continue; }
+                    line++; // 单行高于整页：画出来并前进
+                }
+                float bottom = layout.getLineBottom(line - 1);
+                float chunkH = bottom - top;
+                if (bgColor != 0) {
+                    fill.setColor(bgColor);
+                    canvas.drawRect(margin + indent - 4, y - 2, margin + contentW, y + chunkH + 2, fill);
+                }
+                canvas.save();
+                canvas.translate(margin + indent, y - top);
+                canvas.clipRect(0, top - 1, contentW, bottom + 1);
+                layout.draw(canvas);
+                canvas.restore();
+                y += chunkH;
+                if (line < lines) { newPage(); }
+            }
+            y += after;
+        }
+
+        void drawText(String text, float size, boolean bold, int color, float before, float after, float indent, float lineMul) {
+            if (text == null || text.length() == 0) { return; }
+            StaticLayout layout = makeLayout(text, size, bold, color, contentW - indent, lineMul, false);
+            drawLayout(layout, indent, before, after, 0);
+        }
+
+        void drawQuote(String text) {
+            if (text == null || text.length() == 0) { return; }
+            StaticLayout layout = makeLayout(text, 10.5f, false, 0xFF334155, contentW - 18, 1.6f, false);
+            drawLayout(layout, 12f, 4f, 8f, 0xFFF1F5FF);
+        }
+
+        void drawPre(String text) {
+            if (text == null || text.length() == 0) { return; }
+            StaticLayout layout = makeLayout(text, 9.5f, false, 0xFF1F2328, contentW - 18, 1.4f, true);
+            drawLayout(layout, 10f, 4f, 8f, 0xFFF6F8FA);
+        }
+
+        void drawImage(String dataUrl) {
+            if (dataUrl == null) { return; }
+            try {
+                int comma = dataUrl.indexOf(',');
+                if (comma < 0) { return; }
+                String head = dataUrl.substring(0, comma);
+                if (head.indexOf("base64") < 0) { return; }
+                byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
+                Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bmp == null) { return; }
+                float ratio = (float) bmp.getHeight() / Math.max(1, bmp.getWidth());
+                float w = contentW;
+                float h = w * ratio;
+                float maxH = contentH - 8;
+                if (h > maxH) {
+                    h = maxH;
+                    w = h / Math.max(0.0001f, ratio);
+                }
+                if (y + h + 8 > pageH - margin && y > margin + 0.5f) { newPage(); }
+                float left = margin + (contentW - w) / 2f;
+                canvas.drawBitmap(bmp, null, new RectF(left, y, left + w, y + h), bmpPaint);
+                bmp.recycle();
+                y += h + 8;
+            } catch (Throwable t) { /* 跳过无法绘制的图片 */ }
+        }
+
+        void drawTable(org.json.JSONArray rows) {
+            if (rows == null || rows.length() == 0) { return; }
+            int cols = 0;
+            for (int i = 0; i < rows.length(); i++) {
+                org.json.JSONArray r = rows.optJSONArray(i);
+                if (r != null) { cols = Math.max(cols, r.length()); }
+            }
+            if (cols == 0) { return; }
+            float[] weights = new float[cols];
+            for (int c = 0; c < cols; c++) { weights[c] = 4f; }
+            for (int i = 0; i < rows.length(); i++) {
+                org.json.JSONArray r = rows.optJSONArray(i);
+                if (r == null) { continue; }
+                for (int c = 0; c < r.length() && c < cols; c++) {
+                    String t = r.optString(c, "");
+                    weights[c] = Math.max(weights[c], Math.min(24f, 4f + t.length() * 0.8f));
+                }
+            }
+            float total = 0;
+            for (int c = 0; c < cols; c++) { total += weights[c]; }
+            float[] colW = new float[cols];
+            for (int c = 0; c < cols; c++) { colW[c] = contentW * weights[c] / total; }
+            Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+            line.setStyle(Paint.Style.STROKE);
+            line.setColor(0xFF9AA4B2);
+            line.setStrokeWidth(0.8f);
+            for (int i = 0; i < rows.length(); i++) {
+                org.json.JSONArray r = rows.optJSONArray(i);
+                if (r == null) { continue; }
+                boolean header = i == 0;
+                StaticLayout[] lays = new StaticLayout[cols];
+                float rowH = 0;
+                for (int c = 0; c < cols; c++) {
+                    String t = r.optString(c, "");
+                    if (t.length() == 0) { t = " "; }
+                    lays[c] = makeLayout(t, 10f, header, 0xFF1F2328, Math.max(10, colW[c] - 8), 1.45f, false);
+                    rowH = Math.max(rowH, lays[c].getHeight());
+                }
+                rowH += 8;
+                if (y + rowH > pageH - margin && y > margin + 0.5f) { newPage(); }
+                if (header) {
+                    fill.setColor(0xFFEEF2F7);
+                    canvas.drawRect(margin, y, margin + contentW, y + rowH, fill);
+                }
+                float x = margin;
+                for (int c = 0; c < cols; c++) {
+                    canvas.save();
+                    canvas.translate(x + 4, y + 4);
+                    canvas.clipRect(0, 0, colW[c] - 8, rowH - 8);
+                    lays[c].draw(canvas);
+                    canvas.restore();
+                    canvas.drawRect(x, y, x + colW[c], y + rowH, line);
+                    x += colW[c];
+                }
+                y += rowH + 6;
+            }
+            y += 4;
+        }
+    }
+
+    /** 从转换页面取纯文字回退：用 PdfDocument + StaticLayout 排成 PDF */
+    private void fallbackTextPdf(final File out, final String reason) {
+        final WebView wv = convWeb;
+        if (wv == null) { return; }
+        wv.evaluateJavascript("(function(){try{return window.__mojiPlainText?window.__mojiPlainText():''}catch(e){return ''}})()",
+                new android.webkit.ValueCallback<String>() {
+                    @Override public void onReceiveValue(String value) {
+                        final String text = decodeJsString(value).trim();
+                        if (text.length() == 0) {
+                            onConvertError("生成 PDF 失败：" + reason);
+                            return;
+                        }
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                final boolean ok = writeTextPdf(text, out);
+                                ui.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (ok && out.length() > 600) { onConvertSuccess(out, "PDF"); }
+                                        else { onConvertError("生成 PDF 失败：" + reason); }
+                                    }
+                                });
+                            }
+                        }, "moji-text-pdf").start();
+                    }
+                });
+    }
+
+    /** 纯文字生成 A4 多页 PDF（不依赖 WebView 打印） */
+    private boolean writeTextPdf(String text, File out) {
+        PdfDocument pdf = new PdfDocument();
+        try {
+            final int pageW = 595, pageH = 842, margin = 42;
+            final int contentW = pageW - margin * 2, contentH = pageH - margin * 2;
+            TextPaint paint = new TextPaint();
+            paint.setAntiAlias(true);
+            paint.setTextSize(12f);
+            paint.setColor(Color.BLACK);
+            StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, contentW)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(0f, 1.4f)
+                    .setIncludePad(false)
+                    .build();
+            int line = 0, pageNo = 1;
+            final int totalLines = layout.getLineCount();
+            while (line < totalLines) {
+                int startLine = line;
+                while (line < totalLines && layout.getLineBottom(line) - layout.getLineTop(startLine) <= contentH) {
+                    line++;
+                }
+                if (line == startLine) { line++; } // 单行超高时也至少前进一行
+                PdfDocument.PageInfo info = new PdfDocument.PageInfo.Builder(pageW, pageH, pageNo++).create();
+                PdfDocument.Page page = pdf.startPage(info);
+                Canvas canvas = page.getCanvas();
+                canvas.save();
+                canvas.translate(margin, margin);
+                canvas.clipRect(0, 0, contentW, contentH);
+                canvas.translate(0, -layout.getLineTop(startLine));
+                layout.draw(canvas);
+                canvas.restore();
+                pdf.finishPage(page);
+            }
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+            try {
+                pdf.writeTo(fos);
+            } finally {
+                try { fos.close(); } catch (Exception e) { /* 忽略 */ }
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            try { pdf.close(); } catch (Exception e) { /* 忽略 */ }
+        }
+    }
+
+    private void saveConvertedDocx(String base64, String baseName) {
+        try {
+            if (base64 == null || base64.length() == 0) { throw new IOException("转换结果为空"); }
+            byte[] data = Base64.decode(base64, Base64.DEFAULT);
+            if (data == null || data.length == 0) { throw new IOException("转换结果为空"); }
+            String name = (baseName == null || baseName.trim().length() == 0) ? stripExt(file.getName()) : baseName.trim();
+            File out = newExportFile(name + ".docx");
+            NoteStore.writeBytes(out, data);
+            onConvertSuccess(out, "Word 文档");
+        } catch (Exception e) {
+            onConvertError("保存 Word 文档失败：" + (e.getMessage() == null ? e.toString() : e.getMessage()));
+        }
+    }
+
+    private File newExportFile(String name) throws IOException {
+        File dir = store.exportDir();
+        if (!dir.exists() && !dir.mkdirs()) { throw new IOException("无法创建导出目录"); }
+        String safe = NoteStore.sanitizeName(name == null || name.length() == 0 ? ("convert" + System.currentTimeMillis()) : name);
+        File f = new File(dir, safe);
+        String base = safe, ext = "";
+        int dot = safe.lastIndexOf('.');
+        if (dot > 0) { base = safe.substring(0, dot); ext = safe.substring(dot); }
+        int idx = 1;
+        while (f.exists()) { f = new File(dir, base + "_" + (idx++) + ext); }
+        return f;
+    }
+
+    private void onConvertSuccess(final File out, final String label) {
+        converting = false;
+        if (btnConvert != null) { btnConvert.setEnabled(true); }
+        restoreViewerAfterConvert();
+        new AlertDialog.Builder(this)
+                .setTitle("已生成 " + label)
+                .setMessage("已保存到：\n" + out.getAbsolutePath())
+                .setPositiveButton("打开", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { openConvertedFile(out); }
+                })
+                .setNeutralButton("分享", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { shareConvertedFile(out); }
+                })
+                .setNegativeButton("好", null)
+                .show();
+    }
+
+    private void onConvertError(String msg) {
+        if (!converting && convWeb == null) { return; } // 页面报错与桥接报错可能重复，只处理一次
+        converting = false;
+        if (btnConvert != null) { btnConvert.setEnabled(true); }
+        restoreViewerAfterConvert();
+        Toast.makeText(this, "转换失败：" + (msg == null ? "未知错误" : msg), Toast.LENGTH_LONG).show();
+    }
+
+    private void openConvertedFile(File f) {
+        try {
+            Uri uri = Uri.parse("content://" + LocalFileProvider.AUTHORITY + "/" + relativeToFilesDir(f));
+            Intent it = new Intent(Intent.ACTION_VIEW);
+            it.setDataAndType(uri, FileTypes.mimeOf(f.getName()));
+            it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(it);
+        } catch (Exception e) {
+            Toast.makeText(this, "没有可打开该文件的应用，已保存到：" + f.getAbsolutePath(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void shareConvertedFile(File f) {
+        try {
+            Uri uri = Uri.parse("content://" + LocalFileProvider.AUTHORITY + "/" + relativeToFilesDir(f));
+            Intent it = new Intent(Intent.ACTION_SEND);
+            it.setType(FileTypes.mimeOf(f.getName()));
+            it.putExtra(Intent.EXTRA_STREAM, uri);
+            it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            it.setClipData(ClipData.newUri(getContentResolver(), "rainNote", uri));
+            startActivity(Intent.createChooser(it, "分享文件"));
+        } catch (Exception e) {
+            Toast.makeText(this, "分享失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
     /* ------------------------ 分享 / 系统打开 ------------------------ */
     private void shareFile() {
         try {
@@ -554,6 +1107,8 @@ public class ViewerActivity extends Activity {
         java.util.List<String> list = new java.util.ArrayList<String>();
         if (canRead) { list.add("阅读模式"); }
         if (canSave) { list.add("另存为笔记"); }
+        if (kind.equals(FileTypes.DOCX)) { list.add("转为 PDF"); }
+        if (kind.equals(FileTypes.PDF)) { list.add("转为 Word"); }
         list.add("用其他应用打开");
         list.add("分享");
         list.add("详细信息");
@@ -565,6 +1120,8 @@ public class ViewerActivity extends Activity {
                         String act = items[which];
                         if (act.equals("阅读模式")) { openReader(); return; }
                         if (act.equals("另存为笔记")) { convertToNote(); return; }
+                        if (act.equals("转为 PDF")) { convertDocxToPdf(); return; }
+                        if (act.equals("转为 Word")) { convertPdfToWord(); return; }
                         if (act.equals("用其他应用打开")) { openWithSystem(); return; }
                         if (act.equals("分享")) { shareFile(); return; }
                         new AlertDialog.Builder(ViewerActivity.this)
@@ -591,6 +1148,14 @@ public class ViewerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (convWeb != null) {
+            try {
+                content.removeView(convWeb);
+                convWeb.removeJavascriptInterface("MojiConvert");
+                convWeb.destroy();
+            } catch (Exception e) { /* 忽略 */ }
+            convWeb = null;
+        }
         if (web != null) {
             try {
                 content.removeAllViews();

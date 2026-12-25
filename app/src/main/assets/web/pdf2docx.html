@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>PDF 转 Word</title>
+<style>
+html, body { margin: 0; padding: 0; background: #F6F5F2; color: #1C1B19; font-family: sans-serif; }
+.conv-status { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; text-align: center; box-sizing: border-box; }
+.conv-status b { font-size: 16px; }
+.conv-status span { font-size: 13px; color: #57534E; line-height: 1.6; }
+.conv-spinner { width: 30px; height: 30px; border: 3px solid #E7E3DC; border-top-color: #2563EB; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.conv-status.err .conv-spinner { display: none; }
+.conv-status.err b { color: #DC2626; }
+.conv-status.ok .conv-spinner { display: none; }
+.conv-status.ok b { color: #16A34A; }
+</style>
+</head>
+<body>
+<div id="convStatus" class="conv-status">
+  <div class="conv-spinner"></div>
+  <b id="convTitle">正在转换为 Word…</b>
+  <span id="convText">正在解析 PDF 并提取文字</span>
+</div>
+<script src="/js/jszip.min.js"></script>
+<script src="/js/pdf.min.js"></script>
+<script src="/web/pdf2docx.js"></script>
+</body>
+</html>
