@@ -753,17 +753,14 @@ public class MainActivity extends Activity {
             Note n = shown.get(position);
             TextView title = (TextView) v.findViewById(R.id.noteTitle);
             TextView kind = (TextView) v.findViewById(R.id.noteKind);
-            TextView excerpt = (TextView) v.findViewById(R.id.noteExcerpt);
             TextView meta = (TextView) v.findViewById(R.id.noteMeta);
 
             boolean rich = "html".equals(n.format);
             title.setText(n.title == null || n.title.length() == 0 ? "未命名笔记" : n.title);
             kind.setText(rich ? "富文本" : "MD");
-            String content = store.readNoteContent(n);
-            String plain = plainOf(n, content);
-            excerpt.setText(excerptOf(plain));
+            // 列表只显示标题与时间，不显示正文摘要
             StringBuilder m = new StringBuilder();
-            m.append(TimeUtil.fmt(n.updatedAt)).append(" · ").append(plain.replaceAll("\\s+", "").length()).append(" 字");
+            m.append(TimeUtil.fmt(n.updatedAt));
             if (query.length() > 0) {
                 // 搜索结果标明所在「笔记本 / 分区」
                 Notebook nb = store.findNotebook(n.notebookId);
@@ -775,18 +772,5 @@ public class MainActivity extends Activity {
             meta.setText(m.toString());
             return v;
         }
-    }
-
-    private static String excerptOf(String text) {
-        if (text == null) { return ""; }
-        String s = text.replaceAll("```[\\s\\S]*?```", " ")
-                .replaceAll("!\\[[^\\]]*\\]\\([^)]*\\)", " ")
-                .replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1")
-                .replaceAll("(?m)^#{1,6}\\s*", "")
-                .replaceAll("[*_`>#\\-\\|]", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
-        if (s.length() > 110) { s = s.substring(0, 110) + "…"; }
-        return s.length() == 0 ? "（空白笔记）" : s;
     }
 }

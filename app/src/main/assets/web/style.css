@@ -149,3 +149,43 @@ iframe.html-frame { width: 100%; border: 0; min-height: 70vh; background: #fff; 
 .rich-body-html table { border-collapse: collapse; width: 100%; margin: .9em 0; }
 .rich-body-html th, .rich-body-html td { border: 1px solid #E3DFD6; padding: 7px 9px; text-align: left; vertical-align: top; }
 .rich-body-html th { background: #F7F5F0; font-weight: 600; }
+
+/* Markdown 目录（大纲） */
+.md-toc {
+  background: #FAF8F3; border: 1px solid #EDEAE3; border-radius: 10px;
+  margin: 0 0 14px; padding: 2px 12px;
+}
+.md-toc-head {
+  display: flex; align-items: center; width: 100%; border: 0; background: transparent;
+  color: #1C1B19; font-family: inherit; font-size: 13.5px; font-weight: 700;
+  padding: 9px 0; text-align: left;
+}
+.md-toc-ico { color: #8A8580; font-size: 12px; width: 16px; text-align: center; flex: 0 0 16px; }
+.md-toc-title { flex: 1; }
+.md-toc-count { color: #8A8580; font-weight: 400; font-size: 12px; }
+.md-toc[data-open="0"] .md-toc-list { display: none; }
+.md-toc-list { padding: 4px 0 8px; border-top: 1px solid #EFECE5; }
+.md-toc-item {
+  display: block; width: 100%; text-align: left; border: 0; background: transparent;
+  color: #57534E; font-family: inherit; font-size: 13.5px; line-height: 1.5;
+  padding: 6px 0 6px 6px; border-radius: 6px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.md-toc-item.lv1 { padding-left: 20px; }
+.md-toc-item.lv2 { padding-left: 34px; font-size: 13px; }
+.md-toc-item.lv3 { padding-left: 48px; font-size: 12.5px; }
+.md-toc-item.lv4, .md-toc-item.lv5 { padding-left: 60px; font-size: 12.5px; color: #8A8580; }
+.md-toc-item:active { background: #F1EFEA; }
+
+/* Markdown 标题折叠（箭头用伪元素，不影响标题文字） */
+.md-body .md-h { position: relative; padding-left: 1.15em; cursor: pointer; }
+.md-body .md-h::before {
+  content: "▾"; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: 1em; text-align: center; font-size: .68em; line-height: 1;
+  color: #B5AFA4;
+}
+.md-body .md-h.md-folded::before { content: "▸"; }
+.md-body .md-h:active { opacity: .7; }
+.md-collapsed { display: none !important; }
+.md-h.md-flash { animation: mdFlash 1.1s ease; border-radius: 4px; }
+@keyframes mdFlash { 0% { background: #FFF1BF; } 100% { background: transparent; } }
