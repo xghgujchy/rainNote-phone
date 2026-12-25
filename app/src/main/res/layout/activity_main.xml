@@ -16,15 +16,14 @@
         android:paddingEnd="10dp"
         android:background="#FFFDF9">
 
-        <TextView
+        <ImageView
             android:layout_width="34dp"
             android:layout_height="34dp"
             android:background="@drawable/bg_primary"
-            android:gravity="center"
-            android:text="雨"
-            android:textColor="#F7F3EA"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:padding="5dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_logo_rain"
+            android:contentDescription="rainNote" />
 
         <LinearLayout
             android:layout_width="0dp"
